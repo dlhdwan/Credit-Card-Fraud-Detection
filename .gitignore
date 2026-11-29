@@ -4,6 +4,7 @@ data/raw/*
 # run outputs
 artifacts/
 mlruns/
+mlflow.db
 reports/**/model.joblib
 # python / tooling
 __pycache__/
