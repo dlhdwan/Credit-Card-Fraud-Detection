@@ -17,7 +17,8 @@ features and scores match batch scoring exactly.
 Replay a file as a stream and measure latency::
 
     python -m fraud.online --artifact reports/final/model.joblib \\
-        --input data/raw/fraudTrain.csv --start "2020-04-22 12:13:38" --limit 5000
+        --input data/raw/fraudTrain.csv --start "2020-04-22 12:13:38" --limit 2000 \\
+        --out reports/online_replay.json
 
 Rows before ``--start`` only warm up the per-card state; the next ``--limit`` rows
 are scored one by one and compared with batch scores for the same rows.
@@ -26,9 +27,11 @@ are scored one by one and compared with batch scores for the same rows.
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -153,11 +156,16 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--input", required=True, help="raw CSV, replayed in time order")
     parser.add_argument("--start", required=True, help="rows before this timestamp only warm up the state")
     parser.add_argument("--limit", type=int, default=5000, help="number of rows to score online")
+    parser.add_argument("--out", default=None, help="write the result as JSON here")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
     result = replay(load_artifact(args.artifact), load_transactions(args.input, require_label=False),
                     args.start, args.limit)
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(json.dumps({"input": Path(args.input).name, "start": args.start, **result},
+                                             indent=2), encoding="utf-8")
     for k, v in result.items():
         print(f"{k:>28}: {v:.4f}" if isinstance(v, float) else f"{k:>28}: {v}")
 
