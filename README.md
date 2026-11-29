@@ -300,14 +300,15 @@ mlflow ui     # http://127.0.0.1:5000, experiment "fraud-detection-v2"
   threshold recalibration.
 * **SMOTE on one-hot and binary features.** The selected model uses plain SMOTE, which
   creates synthetic frauds by interpolating between neighbouring frauds in every column.
-  One-hot category columns (e.g. `cat_gas_transport`) and binary flags (e.g. `is_night`)
-  therefore get fractional values such as 0.4, so synthetic rows are not realistic
+  One-hot category columns (e.g. `cat_gas_transport`) and binary flags (`is_night`,
+  `is_weekend`, `is_first_txn`) therefore get fractional values such as 0.4, so synthetic rows are not realistic
   transactions. This is milder than v1, where interpolated label-encoded integers turned
-  into unrelated categories, but it is the same kind of problem. SMOTENC, or class
-  weighting, would avoid it. The model was deliberately **not** switched after the fact:
+  into unrelated categories, but it is the same kind of problem. SMOTENC (which keeps
+  categorical columns valid) or class weighting would avoid it; SMOTENC is a possible next
+  step. The model was deliberately **not** switched after the fact:
   the test set has already been seen, so changing the model now would be choosing it
-  after looking at test results. Besides, `lightgbm` + `none` (no synthetic rows) is only
-  0.0018 validation PR-AUC behind (0.9803 vs 0.9821), so the conclusions do not depend
+  after looking at test results. Besides, `lightgbm` + `none` (no resampling) is within
+  0.002 validation PR-AUC of `lightgbm` + `smote` (0.9803 vs 0.9821), so the conclusions do not depend
   on SMOTE.
 * **Batch only.** Scoring is batch (`fraud.predict`, the app); there is no streaming or
   real-time serving, and the per-card history would need a feature store in production.
