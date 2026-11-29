@@ -8,8 +8,8 @@ features:
   - 24h
   - 7D
 model:
-  name: hgb
-  imbalance: none
+  name: lightgbm
+  imbalance: smote
   random_state: 42
   params: {}
 threshold:
