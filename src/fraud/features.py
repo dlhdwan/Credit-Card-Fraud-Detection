@@ -92,7 +92,7 @@ def build_stream_features(df: pd.DataFrame) -> pd.DataFrame:
     # --- amount, calendar, profile ------------------------------------------------
     out["log_amt"] = np.log1p(df["amt"])
     out["hour"] = df[TIME_COL].dt.hour
-    out["dayofweek"] = df[TIME_COL].dt.dayofweek
+    out["dayofweek"] = df[TIME_COL].dt.day_of_week
     out["is_night"] = ((out["hour"] >= 22) | (out["hour"] <= 5)).astype(int)
     out["is_weekend"] = (out["dayofweek"] >= 5).astype(int)
     out["age_years"] = (df[TIME_COL] - df["dob"]).dt.days / 365.25
