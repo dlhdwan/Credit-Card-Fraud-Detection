@@ -239,6 +239,16 @@ the same code as batch prediction, lets you move the alert threshold (default: t
 validation threshold), lists the alerts, and shows precision / recall / FPR when `is_fraud`
 is present.
 
+### Results notebook
+
+[`notebook/v2_results.ipynb`](notebook/v2_results.ipynb) shows the data splits, the
+validation-only model selection, validation vs. test metrics, the PR curve and feature
+importance. It only reads `reports/`: it trains nothing and does not re-score the test set.
+
+```bash
+pip install -e ".[notebook]"    # Jupyter kernel; or open the notebook in VS Code
+```
+
 ### MLflow
 
 When MLflow is installed and `output.mlflow: true` (the default), every training run logs
@@ -260,7 +270,8 @@ mlflow ui     # http://127.0.0.1:5000, experiment "fraud-detection-v2"
 │   ├── data.md                 dataset description
 │   └── v1_audit.md             problems in v1 and how v2 fixes them
 ├── notebook/
-│   └── v1_Credit_Card_Fraud_Detection.ipynb   original v1 notebook (history, unchanged)
+│   ├── v1_Credit_Card_Fraud_Detection.ipynb   original v1 notebook (history, unchanged)
+│   └── v2_results.ipynb        v2 results, read from reports/ (no training)
 ├── reports/
 │   ├── experiments.md|csv      model x imbalance grid, validation only
 │   └── final/                  the single test-set run of the selected configuration

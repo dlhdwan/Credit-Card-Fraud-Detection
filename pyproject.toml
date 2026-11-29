@@ -21,6 +21,7 @@ boosting = ["lightgbm>=4.0", "xgboost>=2.0", "imbalanced-learn>=0.12"]
 tracking = ["mlflow>=2.10"]
 app = ["streamlit>=1.37"]
 dev = ["pytest>=8.0"]
+notebook = ["ipykernel>=6.29"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
