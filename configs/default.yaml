@@ -19,9 +19,10 @@ features:
 
 model:
   # Selected with `python -m fraud.experiments` on the validation period
-  # (see reports/experiments.md). hgb = sklearn HistGradientBoostingClassifier.
-  name: hgb               # hgb | lightgbm | xgboost | logreg
-  imbalance: none         # none | class_weight | smote
+  # (best validation PR-AUC in reports/experiments.md).
+  # hgb = sklearn HistGradientBoostingClassifier.
+  name: lightgbm          # hgb | lightgbm | xgboost | logreg
+  imbalance: smote        # none | class_weight | smote
   random_state: 42
   params: {}              # extra keyword arguments passed to the estimator
 
