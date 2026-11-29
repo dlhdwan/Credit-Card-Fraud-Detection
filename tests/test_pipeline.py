@@ -12,7 +12,9 @@ def test_train_and_predict_end_to_end(synthetic_files, tmp_path):
     train_p, test_p = synthetic_files
     cfg = load_config("configs/default.yaml", [
         f"data.train_path={train_p}", f"data.test_path={test_p}", "data.valid_days=45",
-        "model.name=hgb", "model.params={max_iter: 50}",
+        # Pin a model that only needs scikit-learn, so the test does not depend on
+        # the currently selected default config or on the optional boosting extras.
+        "model.name=hgb", "model.imbalance=none", "model.params={max_iter: 50}",
         f"output.dir={tmp_path / 'run'}", "output.mlflow=false", "output.feature_importance=false",
     ])
     metrics = train.run(cfg)
