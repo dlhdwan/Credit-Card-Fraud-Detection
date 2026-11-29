@@ -44,6 +44,10 @@ STATE_COLS = [TIME_COL, "trans_num", "cc_num", "amt", "dob", "city_pop", "lat", 
               "merch_lat", "merch_long"]
 
 
+class OutOfOrderError(ValueError):
+    """A transaction arrived earlier than the card's most recent one."""
+
+
 @dataclass
 class CardState:
     first_seen: pd.Timestamp
@@ -83,6 +87,9 @@ class OnlineScorer:
         """Feature row for one prepared transaction (1-row frame), without updating state."""
         row = txn.iloc[0].to_dict()
         state = self.cards.get(row["cc_num"]) or CardState(first_seen=row[TIME_COL])
+        if state.rows and row[TIME_COL] < state.rows[-1][TIME_COL]:
+            # features assume each card's transactions arrive in time order
+            raise OutOfOrderError(f"transaction {row['trans_num']} is older than the card's latest one")
         frame = pd.DataFrame.from_records(state.rows + [{c: row[c] for c in STATE_COLS}])
         frame["category"] = row["category"]  # only the current row's category is used
         feats = build_stream_features(frame)
