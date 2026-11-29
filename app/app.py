@@ -1,106 +1,131 @@
-import streamlit as st
+"""Streamlit demo: batch-score a raw Sparkov transaction CSV with the trained model.
+
+Run from the repository root after training::
+
+    python -m fraud.train            # writes artifacts/latest/model.joblib
+    streamlit run app/app.py
+
+The app uses exactly the same code path as ``python -m fraud.predict``
+(``fraud.predict.score_frame``), so features are computed identically to training.
+Upload *raw* transactions (the original Kaggle columns), not pre-computed features.
+Include each card's recent history: velocity and amount-history features look back
+up to 7 days, and rows before "Score from" are used as history only.
+"""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
 import pandas as pd
-import numpy as np
-import joblib
-import os
+import streamlit as st
 
-st.set_page_config(page_title="Fraud Model Comparison", layout="wide")
+from fraud.data import TARGET, load_transactions
+from fraud.evaluate import metrics_at_threshold, ranking_metrics
+from fraud.predict import load_artifact, score_frame
 
-# --- ĐƯỜNG DẪN HỆ THỐNG ---
-CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-MODEL_DIR = os.path.join(os.path.dirname(CURRENT_DIR), 'models')
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_ARTIFACT = ROOT / "artifacts" / "latest" / "model.joblib"
+
+st.set_page_config(page_title="Fraud Scoring Demo", layout="wide")
+
 
 @st.cache_resource
-def load_assets(file_name):
-    path = os.path.join(MODEL_DIR, file_name)
-    return joblib.load(path)
+def get_artifact(path: str, mtime: float) -> dict:  # mtime busts the cache after retraining
+    return load_artifact(path)
 
-# --- GIAO DIỆN SIDEBAR ---
-st.sidebar.header("⚙️ Cấu hình Model")
 
-if not os.path.exists(MODEL_DIR):
-    st.error("❌ Thư mục 'models' không tồn tại!")
+@st.cache_data(show_spinner=False)
+def score_upload(data: bytes, name: str, artifact_key: str, _artifact: dict) -> pd.DataFrame:
+    raw = load_transactions(io.BytesIO(data), require_label=False)
+    # Threshold is applied later from the slider, so only scores are cached here.
+    return score_frame(_artifact, raw, threshold=1.0).drop(columns="is_alert")
+
+
+# --- sidebar: model -------------------------------------------------------
+st.sidebar.header("Model")
+artifact_path = Path(st.sidebar.text_input("Artifact path", str(DEFAULT_ARTIFACT)))
+
+if not artifact_path.exists():
+    st.title("Fraud scoring demo")
+    st.error(
+        f"No trained model found at `{artifact_path}`.\n\n"
+        "Train one first from the repository root:\n\n"
+        "```bash\npython -m fraud.train\n```\n\n"
+        "This writes `artifacts/latest/model.joblib` (see the README for data setup)."
+    )
     st.stop()
 
-model_files = [f for f in os.listdir(MODEL_DIR) if f.endswith('.pkl')]
+artifact = get_artifact(str(artifact_path), artifact_path.stat().st_mtime)
+cfg = artifact.get("config", {})
+stored_thr = float(artifact["threshold"])
+st.sidebar.markdown(
+    f"- **Model:** `{cfg.get('model', {}).get('name', '?')}` "
+    f"(imbalance: `{cfg.get('model', {}).get('imbalance', '?')}`)\n"
+    f"- **Trained at:** {artifact.get('trained_at', '?')}\n"
+    f"- **Stored threshold:** {stored_thr:.4f} (chosen on validation)"
+)
 
-if len(model_files) < 2:
-    st.warning("⚠️ Bạn nên có ít nhất 2 file .pkl trong thư mục models để so sánh.")
-    
-m1_file = st.sidebar.selectbox("Chọn Model 1 (Chính):", model_files, index=0 if model_files else None)
-m2_file = st.sidebar.selectbox("Chọn Model 2 (Để so sánh):", model_files, index=1 if len(model_files) > 1 else 0)
+if st.session_state.get("thr_artifact") != str(artifact_path):  # new model -> its own threshold
+    st.session_state.update(thr_artifact=str(artifact_path), thr=stored_thr)
+threshold = st.sidebar.slider("Alert threshold", 0.0, 1.0, step=0.001, format="%.3f", key="thr")
+st.sidebar.button("Reset to stored threshold", on_click=lambda: st.session_state.update(thr=stored_thr))
 
-# --- GIAO DIỆN CHÍNH ---
-st.title("🛡️ Fraud Detection - Model Comparison")
-st.markdown(f"Đang so sánh: `{m1_file}` vs `{m2_file}`")
+# --- main -------------------------------------------------------------------
+st.title("Fraud scoring demo")
+st.caption(
+    "Upload raw Sparkov-format transactions (e.g. a slice of `fraudTest.csv`). "
+    "Features are computed point-in-time per card, so include enough history (≥ 7 days) "
+    "before the period you want scored."
+)
 
-uploaded_file = st.file_uploader("Tải lên file 'fraud_demo_ready.csv'", type="csv")
+upload = st.file_uploader("Raw transaction CSV", type="csv")
+if upload is None:
+    st.stop()
 
-if uploaded_file and m1_file and m2_file:
-    df_raw = pd.read_csv(uploaded_file)
-    
-    # Load assets của cả 2 model
-    assets1 = load_assets(m1_file)
-    assets2 = load_assets(m2_file)
-    
-    with st.spinner('🚀 Đang chạy dự đoán cho cả 2 model...'):
-        # --- Dự đoán Model 1 ---
-        X1 = assets1['scaler'].transform(df_raw[assets1['features_order']])
-        prob1 = assets1['model'].predict_proba(X1)[:, 1]
-        pred1 = (prob1 >= assets1['threshold']).astype(int)
-        
-        # --- Dự đoán Model 2 ---
-        X2 = assets2['scaler'].transform(df_raw[assets2['features_order']])
-        prob2 = assets2['model'].predict_proba(X2)[:, 1]
-        pred2 = (prob2 >= assets2['threshold']).astype(int)
-        
-        # Gộp kết quả
-        df_res = df_raw.copy()
-        df_res[f'Prob_{m1_file}'] = prob1
-        df_res[f'Pred_{m1_file}'] = pred1
-        df_res[f'Prob_{m2_file}'] = prob2
-        df_res[f'Pred_{m2_file}'] = pred2
+try:
+    with st.spinner("Computing features and scoring..."):
+        scored = score_upload(upload.getvalue(), upload.name, f"{artifact_path}:{artifact_path.stat().st_mtime}",
+                              artifact)
+except ValueError as exc:  # schema validation errors from fraud.data
+    st.error(f"Could not score this file: {exc}")
+    st.stop()
 
-    # --- HIỂN THỊ METRICS ---
-    actual_fraud = df_raw['is_fraud'].sum() if 'is_fraud' in df_raw.columns else "N/A"
-    
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.info(f"📊 **Thực tế (Ground Truth)**\n\n**{actual_fraud}** gian lận")
-    with col2:
-        st.success(f"🤖 **{m1_file}**\n\nBắt được: **{pred1.sum()}** vụ")
-    with col3:
-        st.warning(f"🤖 **{m2_file}**\n\nBắt được: **{pred2.sum()}** vụ")
+times = pd.to_datetime(scored["trans_date_trans_time"])
+score_from = st.date_input(
+    "Score from (earlier rows are used as card history only)",
+    value=times.min().date(), min_value=times.min().date(), max_value=times.max().date(),
+)
+view = scored[times >= pd.Timestamp(score_from)].copy()
+view["is_alert"] = (view["fraud_score"] >= threshold).astype(int)
 
-    # --- BẢNG SO SÁNH CHI TIẾT ---
-    st.subheader("Bảng so sánh chi tiết")
-    
-    # Logic tô màu: Đỏ nếu Model 1 bắt được, Cam nếu Model 2 bắt được, Tím nếu cả 2 cùng bắt được
-    def highlight_comparison(row):
-        style = [''] * len(row)
-        p1 = row[f'Pred_{m1_file}']
-        p2 = row[f'Pred_{m2_file}']
-        
-        color = ""
-        if p1 == 1 and p2 == 1:
-            color = 'background-color: #e1bee7' # Tím - Cả 2 cùng bắt
-        elif p1 == 1:
-            color = 'background-color: #ffcccc' # Đỏ nhạt - M1 bắt
-        elif p2 == 1:
-            color = 'background-color: #fff9c4' # Vàng nhạt - M2 bắt
-            
-        return [color] * len(row)
+n, n_alerts = len(view), int(view["is_alert"].sum())
+c1, c2, c3 = st.columns(3)
+c1.metric("Transactions scored", f"{n:,}")
+c2.metric("Alerts", f"{n_alerts:,}")
+c3.metric("Alerts per 1,000 txns", f"{1000 * n_alerts / max(n, 1):.2f}")
 
-    st.dataframe(
-        df_res.style.apply(highlight_comparison, axis=1)
-        .format({f'Prob_{m1_file}': "{:.2%}", f'Prob_{m2_file}': "{:.2%}"}),
-        height=600
-    )
-    
-    # Chú thích màu
-    st.markdown("""
-    **Chú thích màu sắc:**
-    - <span style='background-color: #ffcccc; padding: 2px 5px;'>Màu Đỏ</span>: Chỉ Model 1 phát hiện.
-    - <span style='background-color: #fff9c4; padding: 2px 5px;'>Màu Vàng</span>: Chỉ Model 2 phát hiện.
-    - <span style='background-color: #e1bee7; padding: 2px 5px;'>Màu Tím</span>: Cả 2 model cùng đồng ý là Gian lận.
-    """, unsafe_allow_html=True)
+has_label = TARGET in view and view[TARGET].notna().all() and n > 0
+if has_label:
+    y = view[TARGET].astype(int)
+    m = metrics_at_threshold(y, view["fraud_score"], threshold)
+    st.subheader("Performance on the uploaded labels")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Precision", f"{m['precision']:.4f}")
+    c2.metric("Recall", f"{m['recall']:.4f}")
+    c3.metric("False-positive rate", f"{m['fpr']:.5f}")
+    c4.metric("F1", f"{m['f1']:.4f}")
+    if y.nunique() == 2:
+        r = ranking_metrics(y, view["fraud_score"])
+        st.caption(f"PR-AUC {r['pr_auc']:.4f} · ROC-AUC {r['roc_auc']:.4f} · "
+                   f"TP {m['tp']:,} · FP {m['fp']:,} · FN {m['fn']:,} · TN {m['tn']:,}")
+else:
+    st.info("No `is_fraud` column in the upload, so only scores and alerts are shown.")
+
+st.subheader(f"Alerts ({n_alerts:,})")
+alerts = view[view["is_alert"] == 1].sort_values("fraud_score", ascending=False)
+st.dataframe(alerts.drop(columns="is_alert"), hide_index=True,
+             column_config={"fraud_score": st.column_config.ProgressColumn(
+                 "fraud_score", min_value=0.0, max_value=1.0, format="%.4f")})
+st.download_button("Download all scores (CSV)", view.to_csv(index=False).encode("utf-8"),
+                   file_name="scores.csv", mime="text/csv")
