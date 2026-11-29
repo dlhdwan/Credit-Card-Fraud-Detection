@@ -48,7 +48,8 @@ customers do we bother* (false-positive rate).
 * **Time-based split.** Train → validation (last 60 days of the train file) → test (the
   separate test file). No random splits.
 * **One imbalance strategy per run** (`none`, `class_weight` or `smote`), never stacked.
-  SMOTE sits inside an `imblearn` pipeline so only training rows are resampled.
+  SMOTE sits inside an `imblearn` pipeline so only training rows are resampled. Plain
+  SMOTE interpolates every column, including one-hot and binary ones (see Limitations).
 * **Selection on validation only.** [`fraud.experiments`](src/fraud/experiments.py) compares
   model × imbalance combinations on the validation period. The operating threshold is the
   one that maximises F1 on validation.
@@ -116,7 +117,9 @@ All 12 model × imbalance combinations, ranked by validation PR-AUC
 | logreg | smote | 0.5164 | 0.4061 | 0.6531 | 0.4409 | 0.5264 | 0.00148 |
 | logreg | class_weight | 0.3016 | 0.2089 | 0.4131 | 0.4641 | 0.4372 | 0.00418 |
 
-`lightgbm` + `smote` was selected because it has the highest validation PR-AUC. The top
+`lightgbm` + `smote` was selected because it has the highest validation PR-AUC
+(note the SMOTE caveat under Limitations: synthetic rows get fractional one-hot and
+binary values; `lightgbm` + `none`, which creates no synthetic rows, is 0.0018 behind). The top
 tree-model rows are within about 0.003 PR-AUC of each other from a single run each, so
 the ranking among them is not a strong result; the clear finding is that gradient-boosted
 trees on these features far outperform logistic regression.
@@ -163,7 +166,7 @@ Short version (full table in [`docs/v1_audit.md`](docs/v1_audit.md)):
 2. v1 cross-validated on SMOTE-resampled data with random folds → no CV on resampled data; SMOTE only touches the training split.
 3. v1 re-fitted `LabelEncoder` on the test set and saved a broken category mapping for the app → categories are fixed on the training split and stored in the model artifact.
 4. v1's rolling-feature merge duplicated 40 rows → features are computed without merges; rows are de-duplicated on `trans_num`.
-5. v1 compensated for imbalance twice (SMOTE + doubled `scale_pos_weight`) and interpolated label-encoded categories → exactly one strategy per run, one-hot categories.
+5. v1 compensated for imbalance twice (SMOTE + doubled `scale_pos_weight`) and interpolated label-encoded categories → exactly one strategy per run and one-hot categories. Partly fixed: SMOTE still blends one-hot and binary columns (see Limitations).
 6. v1 computed test features without the card's training history → features run on the full chronological stream.
 7. v1's amount z-score included the current amount → prior transactions only.
 8. v1 used identity columns and `gender` → excluded.
@@ -284,6 +287,17 @@ mlflow ui     # http://127.0.0.1:5000, experiment "fraud-detection-v2"
   0.9272 → 0.8695 and precision 0.9649 → 0.9579 from validation to test at the same
   threshold. A real deployment would need monitoring and periodic retraining /
   threshold recalibration.
+* **SMOTE on one-hot and binary features.** The selected model uses plain SMOTE, which
+  creates synthetic frauds by interpolating between neighbouring frauds in every column.
+  One-hot category columns (e.g. `cat_gas_transport`) and binary flags (e.g. `is_night`)
+  therefore get fractional values such as 0.4, so synthetic rows are not realistic
+  transactions. This is milder than v1, where interpolated label-encoded integers turned
+  into unrelated categories, but it is the same kind of problem. SMOTENC, or class
+  weighting, would avoid it. The model was deliberately **not** switched after the fact:
+  the test set has already been seen, so changing the model now would be choosing it
+  after looking at test results. Besides, `lightgbm` + `none` (no synthetic rows) is only
+  0.0018 validation PR-AUC behind (0.9803 vs 0.9821), so the conclusions do not depend
+  on SMOTE.
 * **Batch only.** Scoring is batch (`fraud.predict`, the app); there is no streaming or
   real-time serving, and the per-card history would need a feature store in production.
 * **No drift monitoring yet.** Feature and score distributions are not tracked over time.
