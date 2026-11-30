@@ -9,6 +9,17 @@ This is **v2** of the project. v1 was a single notebook with several evaluation 
 leakage problems; they are documented in [`docs/v1_audit.md`](docs/v1_audit.md) and the
 v1 notebook is kept unchanged in [`notebook/`](notebook/v1_Credit_Card_Fraud_Detection.ipynb).
 
+## Live demo
+
+**[Try it on Hugging Face Spaces](https://huggingface.co/spaces/dlhdwan/credit-card-fraud-detection-demo)**:
+click *Use sample data* (297 cards from the test period) or upload a CSV, move the alert
+threshold, and see the alerts with precision, recall and false-positive rate. The model and
+its card are on the Hub at
+[dlhdwan/credit-card-fraud-detection-v2](https://huggingface.co/dlhdwan/credit-card-fraud-detection-v2).
+
+> The Space runs on free CPU hardware and **sleeps when idle**; the first visit after a
+> while takes about a minute to wake up.
+
 ## Problem
 
 Given a stream of card transactions, score each one with a fraud probability and raise an
@@ -21,7 +32,10 @@ customers do we bother* (false-positive rate).
 
 [Kaggle – Credit Card Transactions Fraud Detection Dataset](https://www.kaggle.com/datasets/kartik2112/fraud-detection):
 **simulated** transactions generated with the Sparkov tool (1,000 customers, 800 merchants,
-2019-01-01 to 2020-12-31). Details and column descriptions: [`docs/data.md`](docs/data.md).
+2019-01-01 to 2020-12-31), licensed CC0 1.0 (public domain). Details and column descriptions:
+[`docs/data.md`](docs/data.md). The only data committed here is the small demo sample
+`data/sample/fraud_demo_sample.csv` (built by
+[`scripts/make_demo_sample.py`](scripts/make_demo_sample.py)).
 
 | Split | Source | Period | Rows | Fraud |
 |---|---|---|---|---|
@@ -322,14 +336,29 @@ because the features assume each card's transactions arrive in time order. Set
 ### Streamlit app
 
 ```bash
-python -m fraud.train          # the app loads artifacts/latest/model.joblib
 streamlit run app/app.py
 ```
 
-Upload a raw Sparkov CSV (for example a slice of `fraudTest.csv`). The app scores it with
-the same code as batch prediction, lets you move the alert threshold (default: the stored
-validation threshold), lists the alerts, and shows precision / recall / FPR when `is_fraud`
-is present.
+The app uses `FRAUD_MODEL_PATH` if set, otherwise `artifacts/latest/model.joblib` (written by
+`python -m fraud.train`), otherwise it downloads `model.joblib` from the Hugging Face repo in
+`FRAUD_MODEL_REPO` (default `dlhdwan/credit-card-fraud-detection-v2`). Upload a raw Sparkov
+CSV or click **Use sample data**. The first 7 days are used as card history only by default.
+The app scores with the same code as batch prediction, lets you move the alert threshold
+(default: the stored validation threshold), lists the alerts, and shows precision / recall /
+FPR when `is_fraud` is present.
+
+### Hugging Face demo
+
+The live demo is a Docker Space; the model lives in a separate model repo. After
+`hf auth login`:
+
+```bash
+python scripts/upload_model.py     # model.joblib + model card -> dlhdwan/credit-card-fraud-detection-v2
+python scripts/deploy_space.py     # app + package + sample   -> dlhdwan/credit-card-fraud-detection-demo
+```
+
+Details, equivalent `hf` commands and a local test of the Space image:
+[`docs/deploy_hf.md`](docs/deploy_hf.md).
 
 ### Notebook
 
@@ -362,8 +391,13 @@ mlflow ui     # http://127.0.0.1:5000, experiment "fraud-detection-v2"
 ├── app/app.py                  Streamlit demo (raw CSV -> scores, alerts, metrics)
 ├── configs/default.yaml        experiment configuration (overridable with --set key=value)
 ├── data/raw/                   Kaggle CSVs (git-ignored)
+├── data/sample/                small CC0 demo sample used by the app and the Space
+├── deploy/
+│   ├── hf_model/README.md      model card for the Hugging Face model repo
+│   └── hf_space/               Dockerfile, pinned requirements and card for the Space
 ├── docs/
 │   ├── data.md                 dataset description
+│   ├── deploy_hf.md            deploying the demo to Hugging Face
 │   └── v1_audit.md             problems in v1 and how v2 fixes them
 ├── notebook/
 │   ├── v1_Credit_Card_Fraud_Detection.ipynb   original v1 notebook (history, unchanged)
@@ -374,7 +408,11 @@ mlflow ui     # http://127.0.0.1:5000, experiment "fraud-detection-v2"
 │   ├── final/                  the final test-set run of the selected configuration
 │   ├── monitoring/             label-free drift report (PSI) for the test period
 │   └── online_replay.json      online vs batch parity and latency
-├── scripts/make_synthetic_data.py   synthetic data for tests and CI
+├── scripts/
+│   ├── make_synthetic_data.py  synthetic data for tests and CI
+│   ├── make_demo_sample.py     builds the demo sample from fraudTest.csv
+│   ├── upload_model.py         pushes the model and its card to the Hub
+│   └── deploy_space.py         assembles and pushes the Space
 ├── src/fraud/
 │   ├── data.py                 loading, schema validation, de-duplication, time split
 │   ├── features.py             point-in-time feature engineering
