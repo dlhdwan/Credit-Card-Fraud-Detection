@@ -1,0 +1,18 @@
+# data (download from Kaggle, see README)
+data/raw/*
+!data/raw/.gitkeep
+# run outputs
+artifacts/
+mlruns/
+mlflow.db
+reports/**/model.joblib
+# python / tooling
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+.ipynb_checkpoints/
+.idea/
+.vscode/

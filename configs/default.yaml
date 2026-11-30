@@ -1,0 +1,39 @@
+# Default experiment configuration for the v2 pipeline.
+# Every run writes this config (merged with CLI overrides) next to its artifacts,
+# so results can always be traced back to the exact settings that produced them.
+
+data:
+  train_path: data/raw/fraudTrain.csv   # Sparkov period 2019-01-01 .. 2020-06-21
+  test_path: data/raw/fraudTest.csv     # Sparkov period 2020-06-21 .. 2020-12-31
+  # The last `valid_days` of the train file become the validation set.
+  # Validation is used for early stopping and threshold selection only;
+  # the test file is scored exactly once, at the end.
+  valid_days: 60
+
+features:
+  # High-cardinality identity columns (merchant, city, job, state, zip, gender)
+  # are deliberately NOT used: they let the model memorise individual
+  # customers instead of learning transferable fraud behaviour, and gender is
+  # a sensitive attribute.
+  windows: ["1h", "24h", "7D"]
+
+model:
+  # Selected with `python -m fraud.experiments` on the validation period
+  # (best validation PR-AUC in reports/experiments.md).
+  # hgb = sklearn HistGradientBoostingClassifier.
+  name: lightgbm          # hgb | lightgbm | xgboost | logreg
+  imbalance: smote        # none | class_weight | smote
+  random_state: 42
+  params: {}              # extra keyword arguments passed to the estimator
+
+threshold:
+  # max_f1        -> threshold that maximises F1 on validation
+  # target_recall -> highest threshold whose validation recall >= target_recall
+  strategy: max_f1
+  target_recall: 0.90
+
+output:
+  dir: artifacts/latest
+  mlflow: true            # logged only if mlflow is installed
+  feature_importance: true  # permutation importance on validation
+  experiment: fraud-detection-v2

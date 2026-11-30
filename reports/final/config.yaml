@@ -1,0 +1,22 @@
+data:
+  train_path: data/raw/fraudTrain.csv
+  test_path: data/raw/fraudTest.csv
+  valid_days: 60
+features:
+  windows:
+  - 1h
+  - 24h
+  - 7D
+model:
+  name: lightgbm
+  imbalance: smote
+  random_state: 42
+  params: {}
+threshold:
+  strategy: max_f1
+  target_recall: 0.9
+output:
+  dir: reports/final
+  mlflow: true
+  feature_importance: true
+  experiment: fraud-detection-v2
