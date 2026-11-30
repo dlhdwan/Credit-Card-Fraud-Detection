@@ -27,17 +27,19 @@ def main() -> None:
     parser.add_argument("--card", default=str(ROOT / "deploy" / "hf_model" / "README.md"))
     parser.add_argument("--private", action="store_true", help="create the repo as private")
     parser.add_argument("--dry-run", action="store_true", help="only list what would be uploaded")
+    parser.add_argument("--card-only", action="store_true", help="upload only the model card (README.md)")
     args = parser.parse_args()
 
     run_dir = Path(args.run_dir)
-    missing = [f for f in RUN_FILES if not (run_dir / f).exists()]
+    run_files = [] if args.card_only else RUN_FILES
+    missing = [f for f in run_files if not (run_dir / f).exists()]
     if missing:
         sys.exit(f"Missing {missing} in {run_dir}. Train first: python -m fraud.train --set output.dir=reports/final")
 
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp)
         shutil.copy(args.card, stage / "README.md")
-        for f in RUN_FILES:
+        for f in run_files:
             shutil.copy(run_dir / f, stage / f)
         files = sorted(p.name for p in stage.iterdir())
         print(f"{args.repo_id}: {files}")
@@ -54,7 +56,8 @@ def main() -> None:
         print(f"logged in as {user}")
         api.create_repo(args.repo_id, repo_type="model", private=args.private, exist_ok=True)
         info = api.upload_folder(repo_id=args.repo_id, repo_type="model", folder_path=stage,
-                                 commit_message="Upload v2 model (LightGBM + SMOTE) and model card")
+                                 commit_message="Update model card" if args.card_only
+                                 else "Upload v2 model (LightGBM + SMOTE) and model card")
         print(f"done: {info.commit_url}")
         print(f"model page: https://huggingface.co/{args.repo_id}")
 

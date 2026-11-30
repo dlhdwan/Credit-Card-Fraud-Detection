@@ -22,16 +22,22 @@ from __future__ import annotations
 
 import io
 import os
+import sys
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
-from fraud.data import TARGET, load_transactions
-from fraud.evaluate import metrics_at_threshold, ranking_metrics
-from fraud.predict import load_artifact, score_frame
-
 ROOT = Path(__file__).resolve().parents[1]
+try:
+    import fraud  # noqa: F401  installed with `pip install -e .`
+except ImportError:  # hosted runs (e.g. Streamlit Community Cloud) only install app/requirements.txt
+    sys.path.insert(0, str(ROOT / "src"))
+
+from fraud.data import TARGET, load_transactions  # noqa: E402
+from fraud.evaluate import metrics_at_threshold, ranking_metrics  # noqa: E402
+from fraud.predict import load_artifact, score_frame  # noqa: E402
+
 LOCAL_ARTIFACT = ROOT / "artifacts" / "latest" / "model.joblib"
 SAMPLE_CSV = ROOT / "data" / "sample" / "fraud_demo_sample.csv"
 MODEL_REPO = os.environ.get("FRAUD_MODEL_REPO", "dlhdwan/credit-card-fraud-detection-v2")

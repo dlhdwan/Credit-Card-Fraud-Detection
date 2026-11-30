@@ -1,0 +1,14 @@
+# Dependencies for the hosted demo (Streamlit Community Cloud reads this file because it
+# sits next to the entrypoint app/app.py). Versions match the ones the model was trained
+# with, so the pickled LightGBM/imblearn pipeline loads and scores identically.
+# The `fraud` package itself is imported from src/ by app.py.
+pandas==3.1.1
+numpy==2.4.6
+scipy==1.17.1
+scikit-learn==1.9.1
+lightgbm==4.7.0
+imbalanced-learn==0.14.2
+joblib==1.6.0
+PyYAML==6.0.4
+streamlit==1.67.0
+huggingface_hub==2.5.0
