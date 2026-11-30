@@ -11,14 +11,15 @@ v1 notebook is kept unchanged in [`notebook/`](notebook/v1_Credit_Card_Fraud_Det
 
 ## Live demo
 
-**[Try it on Hugging Face Spaces](https://huggingface.co/spaces/dlhdwan/credit-card-fraud-detection-demo)**:
+**[Try it on Streamlit Community Cloud](https://credit-card-fraud-detection-demo.streamlit.app)**:
 click *Use sample data* (297 cards from the test period) or upload a CSV, move the alert
 threshold, and see the alerts with precision, recall and false-positive rate. The model and
-its card are on the Hub at
+its card are on the Hugging Face Hub at
 [dlhdwan/credit-card-fraud-detection-v2](https://huggingface.co/dlhdwan/credit-card-fraud-detection-v2).
 
-> The Space runs on free CPU hardware and **sleeps when idle**; the first visit after a
-> while takes about a minute to wake up.
+> The demo runs on free hosting and **sleeps when idle** (after 12 hours without visitors).
+> If you see a sleeping page, click *"Yes, get this app back up!"*; it takes about a minute
+> to wake up.
 
 ## Problem
 
@@ -347,18 +348,20 @@ The app scores with the same code as batch prediction, lets you move the alert t
 (default: the stored validation threshold), lists the alerts, and shows precision / recall /
 FPR when `is_fraud` is present.
 
-### Hugging Face demo
+### Live demo deployment
 
-The live demo is a Docker Space; the model lives in a separate model repo. After
-`hf auth login`:
+The model lives in a Hugging Face model repo and the app runs on Streamlit Community Cloud,
+deployed from this repo's `app/app.py` (it installs the pinned `app/requirements.txt` and
+`packages.txt`). After `hf auth login`:
 
 ```bash
 python scripts/upload_model.py     # model.joblib + model card -> dlhdwan/credit-card-fraud-detection-v2
-python scripts/deploy_space.py     # app + package + sample   -> dlhdwan/credit-card-fraud-detection-demo
 ```
 
-Details, equivalent `hf` commands and a local test of the Space image:
-[`docs/deploy_hf.md`](docs/deploy_hf.md).
+Then create the app at share.streamlit.io (repo `dlhdwan/Credit-Card-Fraud-Detection`, branch
+`main`, file `app/app.py`, Python 3.11). Step-by-step instructions, a local check that mimics
+Community Cloud, and the alternative Hugging Face Docker Space (which now needs HF PRO):
+[`docs/deploy_demo.md`](docs/deploy_demo.md).
 
 ### Notebook
 
@@ -388,16 +391,18 @@ mlflow ui     # http://127.0.0.1:5000, experiment "fraud-detection-v2"
 ## Project structure
 
 ```
-├── app/app.py                  Streamlit demo (raw CSV -> scores, alerts, metrics)
+├── app/
+│   ├── app.py                  Streamlit demo (raw CSV -> scores, alerts, metrics)
+│   └── requirements.txt        pinned dependencies for the hosted demo
 ├── configs/default.yaml        experiment configuration (overridable with --set key=value)
 ├── data/raw/                   Kaggle CSVs (git-ignored)
 ├── data/sample/                small CC0 demo sample used by the app and the Space
 ├── deploy/
 │   ├── hf_model/README.md      model card for the Hugging Face model repo
-│   └── hf_space/               Dockerfile, pinned requirements and card for the Space
+│   └── hf_space/               Docker Space alternative (needs HF PRO)
 ├── docs/
 │   ├── data.md                 dataset description
-│   ├── deploy_hf.md            deploying the demo to Hugging Face
+│   ├── deploy_demo.md          deploying the live demo (HF Hub + Streamlit Cloud)
 │   └── v1_audit.md             problems in v1 and how v2 fixes them
 ├── notebook/
 │   ├── v1_Credit_Card_Fraud_Detection.ipynb   original v1 notebook (history, unchanged)
@@ -427,6 +432,7 @@ mlflow ui     # http://127.0.0.1:5000, experiment "fraud-detection-v2"
 │   ├── online.py               one-at-a-time scoring with per-card state
 │   └── service.py              FastAPI scoring service
 ├── tests/                      leakage, feature, metric, SQL, monitoring, online, API, end-to-end
+├── packages.txt                system packages for Streamlit Community Cloud (libgomp1)
 ├── Dockerfile                  scoring API image (docker/constraints.txt pins library versions)
 └── .github/workflows/ci.yml    pytest on Python 3.11, then docker build
 ```

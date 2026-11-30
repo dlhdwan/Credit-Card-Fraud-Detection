@@ -1,87 +1,90 @@
-# Deploying the demo to Hugging Face
+# Deploying the live demo
 
-The public demo has two Hugging Face repos:
-
-| Repo | Type | Content |
+| Piece | Where | Content |
 |---|---|---|
-| [`dlhdwan/credit-card-fraud-detection-v2`](https://huggingface.co/dlhdwan/credit-card-fraud-detection-v2) | model | `model.joblib`, metrics, config, feature importance, model card (`deploy/hf_model/README.md`) |
-| [`dlhdwan/credit-card-fraud-detection-demo`](https://huggingface.co/spaces/dlhdwan/credit-card-fraud-detection-demo) | Space (Docker, free CPU) | the Streamlit app, the `fraud` package and the demo sample (`deploy/hf_space/`) |
+| Model | Hugging Face model repo [`dlhdwan/credit-card-fraud-detection-v2`](https://huggingface.co/dlhdwan/credit-card-fraud-detection-v2) | `model.joblib`, metrics, config, feature importance, model card (`deploy/hf_model/README.md`) |
+| App | Streamlit Community Cloud, [credit-card-fraud-detection-demo.streamlit.app](https://credit-card-fraud-detection-demo.streamlit.app) | `app/app.py` from this GitHub repo, the `fraud` package from `src/`, the demo sample |
 
-The model binary is never committed to GitHub; it only lives in the model repo. The Space
+The model binary is never committed to GitHub; it only lives in the model repo. The app
 downloads it at start-up with `huggingface_hub.hf_hub_download` (repo id from the
-`FRAUD_MODEL_REPO` environment variable, cached on disk).
+`FRAUD_MODEL_REPO` environment variable, default `dlhdwan/credit-card-fraud-detection-v2`,
+cached on disk). The repo is public, so the app needs no token.
 
-## Prerequisites
+## 1. Model on the Hugging Face Hub
 
-* `reports/final/model.joblib` exists (`python -m fraud.train --set output.dir=reports/final`).
-* `pip install -e ".[app]"` (installs `huggingface_hub`, which provides the `hf` command).
-* Log in once. The token is stored locally and the scripts read it from there:
-
-  ```bash
-  hf auth login
-  ```
-
-  (`huggingface-cli login` is the older name of the same command.) Use a token with
-  **write** access, created at <https://huggingface.co/settings/tokens>.
-
-## 1. Upload the model
+Needs `reports/final/model.joblib` (`python -m fraud.train --set output.dir=reports/final`) and
+`pip install -e ".[app]"`, which provides the `hf` command. Log in once with a **write** token
+from <https://huggingface.co/settings/tokens>; the scripts read the stored token and never ask
+for one:
 
 ```bash
+hf auth login                              # older name: huggingface-cli login
 python scripts/upload_model.py --dry-run   # shows the files
-python scripts/upload_model.py
+python scripts/upload_model.py             # model card + model.joblib + run reports
+python scripts/upload_model.py --card-only # only refresh the model card
 ```
 
-Creates the public model repo if needed and uploads the model card plus
-`model.joblib`, `metrics.json`, `report.md`, `config.yaml`, `feature_importance.csv` and
-`pr_curve.png` from `reports/final/`.
+## 2. App on Streamlit Community Cloud (free)
 
-## 2. Deploy the Space
+1. Sign in at <https://share.streamlit.io> with GitHub and allow access to the repository.
+2. Create an app from the GitHub repo:
+   * repository `dlhdwan/Credit-Card-Fraud-Detection`, branch `main`;
+   * main file path `app/app.py`;
+   * App URL `credit-card-fraud-detection-demo` (6–63 characters; if it is taken, pick
+     another and update the links in `README.md` and `deploy/hf_model/README.md`).
+3. Open **Advanced settings** and choose **Python 3.11** (the version the model was trained
+   with). No secrets are needed.
+4. Deploy. The first build takes a few minutes; later pushes to `main` redeploy automatically.
+
+What Community Cloud uses from the repo:
+
+* `app/requirements.txt`: a dependency file next to the entrypoint takes priority over the one
+  at the root. It pins the training versions (pandas 3.1.1, numpy 2.4.6, scikit-learn 1.9.1,
+  LightGBM 4.7.0, imbalanced-learn 0.14.2, joblib 1.6.0) so the pickled pipeline loads and
+  scores identically.
+* `packages.txt` at the root: the OpenMP runtime (`libgomp1`) that LightGBM needs.
+* `src/fraud/`: the app adds `src/` to `sys.path` when the package is not installed, so the
+  features are computed by the same code as in training.
+
+**Sleeping.** Apps without traffic for 12 hours go to sleep. The next visitor sees a page with
+the button *"Yes, get this app back up!"*; after clicking it the app takes about a minute to
+start.
+
+## 3. Check it locally the way Community Cloud runs it
+
+From a fresh clone (no `artifacts/`, package not installed), so the model comes from the Hub:
+
+```bash
+python -m venv .venv-demo
+.venv-demo/Scripts/pip install -r app/requirements.txt    # Linux/macOS: .venv-demo/bin/pip
+.venv-demo/Scripts/streamlit run app/app.py               # http://localhost:8501
+```
+
+## Alternative: Hugging Face Docker Space (requires HF PRO)
+
+`deploy/hf_space/` and `scripts/deploy_space.py` build the same app as a Docker Space. Hugging
+Face now requires a PRO subscription to host Docker or Gradio Spaces on free CPU hardware (the
+API answers *402 Payment Required*); only static Spaces are free. With PRO:
 
 ```bash
 python scripts/deploy_space.py --dry-run   # shows the files
-python scripts/deploy_space.py
+python scripts/deploy_space.py             # -> dlhdwan/credit-card-fraud-detection-demo
 ```
 
-Creates the Docker Space if needed and uploads `README.md`, `Dockerfile`, `requirements.txt`
-(from `deploy/hf_space/`), `app/app.py`, `src/fraud/` and `data/sample/fraud_demo_sample.csv`.
-Hugging Face then builds the image; the first build takes a few minutes. Re-running the
-script deploys a new version and removes files that no longer exist locally.
-
-## Equivalent `hf` commands
-
-```bash
-python scripts/deploy_space.py --stage-dir build/space --dry-run    # assemble the Space folder
-
-hf repos create dlhdwan/credit-card-fraud-detection-v2 --repo-type model
-hf upload dlhdwan/credit-card-fraud-detection-v2 deploy/hf_model/README.md README.md
-hf upload dlhdwan/credit-card-fraud-detection-v2 reports/final . \
-    --include "*.joblib" --include "*.json" --include "report.md" --include "*.yaml" --include "*.csv" --include "*.png"
-
-hf repos create dlhdwan/credit-card-fraud-detection-demo --repo-type space --space-sdk docker
-hf upload dlhdwan/credit-card-fraud-detection-demo build/space . --repo-type space
-```
-
-## Test the Space image locally
+Test the Space image locally:
 
 ```bash
 python scripts/deploy_space.py --stage-dir build/space --dry-run
 docker build -t fraud-space build/space
-docker run --rm -p 8501:8501 -e FRAUD_MODEL_PATH=/models/model.joblib \
-    -v "$PWD/reports/final:/models:ro" fraud-space        # http://localhost:8501
+docker run --rm -p 8501:8501 fraud-space                 # downloads the model from the Hub
 ```
-
-Without `FRAUD_MODEL_PATH` the container downloads the model from the Hub, exactly like the
-Space.
 
 ## Notes
 
-* **Pinned versions.** `deploy/hf_space/requirements.txt` pins the library versions the model
-  was trained with (pandas 3.1.1, numpy 2.4.6, scikit-learn 1.9.1, LightGBM 4.7.0,
-  imbalanced-learn 0.14.2, joblib 1.6.0), so the pickled pipeline loads and scores identically.
-  Retraining with other versions means updating this file.
-* **Sleeping.** Free CPU Spaces sleep after a period without visitors; the next visit restarts
-  the container and takes about a minute.
-* **Uploads.** The Dockerfile starts Streamlit with XSRF protection off, because file uploads
-  otherwise fail behind the Spaces proxy; the app has no login or user data to protect.
+* **Pinned versions** live in `app/requirements.txt` and `deploy/hf_space/requirements.txt`;
+  keep them equal to the versions stored in `model.joblib` (`artifact["versions"]`), and update
+  both after retraining with other versions.
+* **Uploads on Spaces.** The Space Dockerfile starts Streamlit with XSRF protection off,
+  because file uploads otherwise fail behind the Spaces proxy.
 * **Data licence.** The demo sample is a slice of the Kaggle dataset, which is licensed
   CC0 1.0 (public domain). It contains only the columns the model needs.
