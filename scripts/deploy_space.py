@@ -1,5 +1,8 @@
 """Assemble the Hugging Face Space files and push them to the Space repo.
 
+Alternative to the Streamlit Community Cloud demo (docs/deploy_demo.md): Hugging Face
+now requires a PRO subscription to host Docker Spaces on free CPU hardware.
+
     hf auth login                         # once; stores your token locally
     python scripts/deploy_space.py        # -> https://huggingface.co/spaces/dlhdwan/credit-card-fraud-detection-demo
 
