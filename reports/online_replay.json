@@ -1,0 +1,11 @@
+{
+  "input": "fraudTrain.csv",
+  "start": "2020-04-22 12:13:38",
+  "history_rows": 1146194,
+  "scored_rows": 2000,
+  "warmup_seconds": 3.7,
+  "latency_ms_p50": 30.96840000944212,
+  "latency_ms_p95": 33.92365497275023,
+  "latency_ms_p99": 44.23077299667057,
+  "max_abs_score_diff_vs_batch": 0.0
+}
