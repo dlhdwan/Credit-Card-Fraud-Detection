@@ -11,7 +11,7 @@ v1 notebook is kept unchanged in [`notebook/`](notebook/v1_Credit_Card_Fraud_Det
 
 ## Live demo
 
-**[Try it on Streamlit Community Cloud](https://credit-card-fraud-detection-demo.streamlit.app)**:
+**[Try it on Streamlit Community Cloud](https://credit-card-fraud-detection-demo-v2.streamlit.app)**:
 click *Use sample data* (297 cards from the test period) or upload a CSV, move the alert
 threshold, and see the alerts with precision, recall and false-positive rate. The model and
 its card are on the Hugging Face Hub at

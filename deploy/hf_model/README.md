@@ -12,7 +12,7 @@ pipeline_tag: tabular-classification
 # Credit card fraud detection v2 (LightGBM + SMOTE)
 
 Model artifact for [dlhdwan/Credit-Card-Fraud-Detection](https://github.com/dlhdwan/Credit-Card-Fraud-Detection)
-and the [live demo](https://credit-card-fraud-detection-demo.streamlit.app).
+and the [live demo](https://credit-card-fraud-detection-demo-v2.streamlit.app).
 It scores card transactions with a fraud probability and raises an alert above a threshold
 chosen on a validation period.
 
