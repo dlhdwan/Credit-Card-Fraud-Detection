@@ -3,7 +3,7 @@
 | Piece | Where | Content |
 |---|---|---|
 | Model | Hugging Face model repo [`dlhdwan/credit-card-fraud-detection-v2`](https://huggingface.co/dlhdwan/credit-card-fraud-detection-v2) | `model.joblib`, metrics, config, feature importance, model card (`deploy/hf_model/README.md`) |
-| App | Streamlit Community Cloud, [credit-card-fraud-detection-demo.streamlit.app](https://credit-card-fraud-detection-demo.streamlit.app) | `app/app.py` from this GitHub repo, the `fraud` package from `src/`, the demo sample |
+| App | Streamlit Community Cloud, [credit-card-fraud-detection-demo-v2.streamlit.app](https://credit-card-fraud-detection-demo-v2.streamlit.app) | `app/app.py` from this GitHub repo, the `fraud` package from `src/`, the demo sample |
 
 The model binary is never committed to GitHub; it only lives in the model repo. The app
 downloads it at start-up with `huggingface_hub.hf_hub_download` (repo id from the
@@ -30,7 +30,7 @@ python scripts/upload_model.py --card-only # only refresh the model card
 2. Create an app from the GitHub repo:
    * repository `dlhdwan/Credit-Card-Fraud-Detection`, branch `main`;
    * main file path `app/app.py`;
-   * App URL `credit-card-fraud-detection-demo` (6–63 characters; if it is taken, pick
+   * App URL `credit-card-fraud-detection-demo-v2` (6–63 characters; if it is taken, pick
      another and update the links in `README.md` and `deploy/hf_model/README.md`).
 3. Open **Advanced settings** and choose **Python 3.11** (the version the model was trained
    with). No secrets are needed.
