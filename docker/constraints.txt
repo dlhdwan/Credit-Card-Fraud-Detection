@@ -1,0 +1,14 @@
+# Versions used to train reports/final/model.joblib; pinned so the pickled model loads identically.
+duckdb==2.0.1
+fastapi==0.165.0
+imbalanced-learn==0.14.2
+joblib==1.6.0
+lightgbm==4.7.0
+numpy==2.4.6
+pandas==3.1.1
+pydantic==2.14.4
+PyYAML==6.0.4
+scikit-learn==1.9.1
+scipy==1.17.1
+starlette==1.10.0
+uvicorn==0.55.0

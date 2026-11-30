@@ -53,10 +53,22 @@ customers do we bother* (false-positive rate).
 * **Selection on validation only.** [`fraud.experiments`](src/fraud/experiments.py) compares
   model × imbalance combinations on the validation period. The operating threshold is the
   one that maximises F1 on validation.
-* **Test scored once.** [`fraud.train`](src/fraud/train.py) fits the selected configuration,
+* **Test scored last.** [`fraud.train`](src/fraud/train.py) fits the selected configuration,
   freezes the threshold on validation and only then scores the test set. Every run stores
   the model, merged config, metrics, package versions, PR curve and permutation feature
   importance.
+* **Data quality in SQL.** [`fraud.quality`](src/fraud/quality.py) runs the checks in
+  [`src/fraud/sql/`](src/fraud/sql/) with DuckDB directly on the CSV files (duplicates, nulls,
+  unparseable timestamps, invalid amounts/labels/coordinates, impossible dates) and exits
+  non-zero if an error-level check fails, so it can gate a training or scoring job.
+* **One feature implementation for batch, streaming and API scoring.** Batch scoring
+  ([`fraud.predict`](src/fraud/predict.py)), the online scorer
+  ([`fraud.online`](src/fraud/online.py), which keeps each card's last 7 days in memory) and
+  the FastAPI service ([`fraud.service`](src/fraud/service.py), packaged with Docker) all call
+  the same `build_stream_features`. Tests check that online and API scores equal batch scores.
+* **Label-free monitoring.** [`fraud.monitor`](src/fraud/monitor.py) compares new data with
+  the validation window: population stability index (PSI) of every feature and of the score,
+  plus alert volume per month. It never reads labels, which in production arrive weeks late.
 
 ## Results
 
@@ -144,6 +156,38 @@ in PR-AUC when a feature is shuffled
 Amount dominates, followed by merchant category, time of day, and the amount relative to
 the card's own previous 7 days.
 
+### Data quality
+
+From [`reports/data_quality.md`](reports/data_quality.md): every error-level check passes on
+both files (no duplicate ids, nulls, invalid amounts, labels or coordinates). Two warnings were
+investigated:
+
+* `unix_time` disagrees with `trans_date_trans_time` on every row (1,296,675 train and 555,719
+  test rows) by 2,556-2,557 days, about 7 years, so the pipeline uses `trans_date_trans_time`
+  only.
+* Every merchant lies within 1 degree of latitude and longitude of the cardholder's home, a
+  property of the simulator, so `home_merchant_km` carries little signal by construction.
+
+### Drift monitoring (test period vs validation, no labels)
+
+From [`reports/monitoring/`](reports/monitoring/monitoring.md):
+
+* The **score distribution is stable**: score PSI stays below 0.1 in every month (highest
+  0.0776, October 2020).
+* **Alert volume moves** from 1.62 (December) to 5.06 (October) alerts per 1,000 transactions,
+  against 6.05 on validation, following the lower test fraud rate and the December volume peak.
+* `card_tenure_days` (PSI 8.17) and `card_txn_index` (PSI 1.12) **drift by construction**:
+  they only grow with time. Their permutation importance is near zero (ranks 30 and 22 of 33),
+  so scores are not affected, but they should be dropped or bounded in the next iteration.
+
+### Online scoring
+
+From [`reports/online_replay.json`](reports/online_replay.json): after warming up per-card
+state from the 1,146,194 training rows (3.7 s), 2,000 validation transactions were scored one
+at a time. Online scores matched batch scores exactly (max absolute difference 0.0), with
+latency p50 31.0 ms, p95 33.9 ms and p99 44.2 ms per transaction. The latency comes mostly
+from pandas overhead when reusing the batch feature code on a tiny frame.
+
 ### Transparency notes
 
 * **Earlier run on another machine.** An earlier development run (Python 3.13,
@@ -157,12 +201,15 @@ the card's own previous 7 days.
   pipeline smoke run of `hgb/class_weight` (test PR-AUC 0.9504, F1 0.8981). None of these
   test results was used to choose the model, the imbalance strategy or the threshold;
   every choice was made on validation.
+* **Monitoring re-scores the test period without labels.** `fraud.monitor` computes features
+  and scores for the test file to measure drift; it drops `is_fraud` on load and its output
+  was not used for any modelling choice.
 
 ## What changed from v1 and why
 
 Short version (full table in [`docs/v1_audit.md`](docs/v1_audit.md)):
 
-1. v1 picked models and compared tuning on the **test** set → v2 selects on validation and scores test once.
+1. v1 picked models and compared tuning on the **test** set → v2 selects on validation and scores test only after everything is frozen.
 2. v1 cross-validated on SMOTE-resampled data with random folds → no CV on resampled data; SMOTE only touches the training split.
 3. v1 re-fitted `LabelEncoder` on the test set and saved a broken category mapping for the app → categories are fixed on the training split and stored in the model artifact.
 4. v1's rolling-feature merge duplicated 40 rows → features are computed without merges; rows are de-duplicated on `trans_num`.
@@ -171,7 +218,7 @@ Short version (full table in [`docs/v1_audit.md`](docs/v1_audit.md)):
 7. v1's amount z-score included the current amount → prior transactions only.
 8. v1 used identity columns and `gender` → excluded.
 9. v1's README called LightGBM the best model although XGBoost had higher test F1 → numbers here come straight from `reports/`.
-10. v1 was notebook-only with no tests → installable package, CLI, pytest suite, CI.
+10. v1 was notebook-only with no tests → installable package, CLI, pytest suite, CI, plus SQL data-quality checks, drift monitoring, an online scorer and a Dockerised API.
 
 ## How to run
 
@@ -206,7 +253,7 @@ python -m fraud.experiments --models hgb lightgbm xgboost logreg --imbalance non
 Writes `reports/experiments.csv` and `reports/experiments.md`. Pick the best row by
 validation PR-AUC and set it in [`configs/default.yaml`](configs/default.yaml).
 
-### Train and evaluate (scores test once)
+### Train and evaluate (scores the test set)
 
 ```bash
 python -m fraud.train                                   # -> artifacts/latest/
@@ -227,6 +274,51 @@ python -m fraud.predict --artifact artifacts/latest/model.joblib \
 The input must contain raw transactions including each card's recent history (≥ 7 days);
 rows before `--score-from` are used as history and not written to the output.
 
+### Data-quality checks (SQL)
+
+```bash
+python -m fraud.quality data/raw/fraudTrain.csv data/raw/fraudTest.csv --out reports/data_quality.md
+```
+
+Exits with status 1 if an error-level check fails.
+
+### Drift monitoring
+
+```bash
+python -m fraud.monitor --artifact reports/final/model.joblib \
+    --reference data/raw/fraudTrain.csv --reference-from "2020-04-22 12:13:38" \
+    --current data/raw/fraudTest.csv --out reports/monitoring
+```
+
+### Online scoring replay
+
+```bash
+python -m fraud.online --artifact reports/final/model.joblib \
+    --input data/raw/fraudTrain.csv --start "2020-04-22 12:13:38" --limit 2000 \
+    --out reports/online_replay.json
+```
+
+Warms up per-card state with the rows before `--start`, scores the next rows one at a time,
+and compares them with batch scores.
+
+### Scoring API (FastAPI + Docker)
+
+```bash
+pip install -e ".[serve]"
+FRAUD_ARTIFACT=reports/final/model.joblib uvicorn fraud.service:app --port 8000
+
+# or in a container (the model is mounted, not baked into the image)
+docker build -t fraud-scoring .
+docker run --rm -p 8000:8000 -v "$PWD/reports/final:/models:ro" fraud-scoring
+```
+
+`GET /health` reports the model, threshold and number of cards in memory. `POST /score` takes
+one raw transaction (`trans_num`, `trans_date_trans_time`, `cc_num`, `category`, `amt`, `lat`,
+`long`, `city_pop`, `dob`, `merch_lat`, `merch_long`) and returns its score, alert flag and
+latency. Invalid input gets 422; a transaction older than the card's latest one gets 409,
+because the features assume each card's transactions arrive in time order. Set
+`FRAUD_WARMUP_CSV` to warm up card history at start-up. State is in memory, so run one worker.
+
 ### Streamlit app
 
 ```bash
@@ -239,11 +331,15 @@ the same code as batch prediction, lets you move the alert threshold (default: t
 validation threshold), lists the alerts, and shows precision / recall / FPR when `is_fraud`
 is present.
 
-### Results notebook
+### Notebook
 
-[`notebook/v2_results.ipynb`](notebook/v2_results.ipynb) shows the data splits, the
-validation-only model selection, validation vs. test metrics, the PR curve and feature
-importance. It only reads `reports/`: it trains nothing and does not re-score the test set.
+[`notebook/v2_Credit_Card_Fraud_Detection.ipynb`](notebook/v2_Credit_Card_Fraud_Detection.ipynb)
+walks through the whole project with the package's own code: SQL data quality, EDA on the
+training period only, point-in-time features on a real compromised card, a live leakage check,
+model selection, a reproducibility check of the validation metrics, threshold trade-offs and
+error analysis on validation, test results (read from `reports/final/metrics.json`, not
+re-scored), feature importance, drift monitoring and online scoring. It needs
+`reports/final/model.joblib` (run `fraud.train` and `fraud.monitor` first).
 
 ```bash
 pip install -e ".[notebook]"    # Jupyter kernel; or open the notebook in VS Code
@@ -271,10 +367,13 @@ mlflow ui     # http://127.0.0.1:5000, experiment "fraud-detection-v2"
 │   └── v1_audit.md             problems in v1 and how v2 fixes them
 ├── notebook/
 │   ├── v1_Credit_Card_Fraud_Detection.ipynb   original v1 notebook (history, unchanged)
-│   └── v2_results.ipynb        v2 results, read from reports/ (no training)
+│   └── v2_Credit_Card_Fraud_Detection.ipynb   end-to-end v2 walkthrough
 ├── reports/
+│   ├── data_quality.md         SQL data-quality checks and profiles
 │   ├── experiments.md|csv      model x imbalance grid, validation only
-│   └── final/                  the single test-set run of the selected configuration
+│   ├── final/                  the final test-set run of the selected configuration
+│   ├── monitoring/             label-free drift report (PSI) for the test period
+│   └── online_replay.json      online vs batch parity and latency
 ├── scripts/make_synthetic_data.py   synthetic data for tests and CI
 ├── src/fraud/
 │   ├── data.py                 loading, schema validation, de-duplication, time split
@@ -284,9 +383,14 @@ mlflow ui     # http://127.0.0.1:5000, experiment "fraud-detection-v2"
 │   ├── pipeline.py             builds train / validation / test matrices
 │   ├── experiments.py          validation-only model selection
 │   ├── train.py                final fit, threshold on validation, one test evaluation
-│   └── predict.py              batch scoring of raw transactions
-├── tests/                      leakage, feature, metric and end-to-end tests
-└── .github/workflows/ci.yml    pytest on Python 3.11
+│   ├── predict.py              batch scoring of raw transactions
+│   ├── quality.py + sql/       SQL data-quality checks and profiles (DuckDB)
+│   ├── monitor.py              label-free drift monitoring (PSI, alert volume)
+│   ├── online.py               one-at-a-time scoring with per-card state
+│   └── service.py              FastAPI scoring service
+├── tests/                      leakage, feature, metric, SQL, monitoring, online, API, end-to-end
+├── Dockerfile                  scoring API image (docker/constraints.txt pins library versions)
+└── .github/workflows/ci.yml    pytest on Python 3.11, then docker build
 ```
 
 ## Limitations
@@ -310,8 +414,14 @@ mlflow ui     # http://127.0.0.1:5000, experiment "fraud-detection-v2"
   after looking at test results. Besides, `lightgbm` + `none` (no resampling) is within
   0.002 validation PR-AUC of `lightgbm` + `smote` (0.9803 vs 0.9821), so the conclusions do not depend
   on SMOTE.
-* **Batch only.** Scoring is batch (`fraud.predict`, the app); there is no streaming or
-  real-time serving, and the per-card history would need a feature store in production.
-* **No drift monitoring yet.** Feature and score distributions are not tracked over time.
+* **Online scoring is a single process.** Per-card state lives in memory, so the API runs
+  one worker and loses state on restart; production would keep it in a shared feature store
+  and consume a message stream. Latency (about 31 ms p50) is dominated by pandas overhead; a
+  latency-critical path would need an incremental feature implementation, guarded by the
+  existing online-vs-batch parity tests.
+* **Monitoring is an offline report.** Drift is computed on demand; there is no scheduled job,
+  dashboard or alerting, and no label-based performance tracking once chargebacks arrive.
+* **Non-stationary features.** `card_tenure_days` and `card_txn_index` grow with time and
+  drift by construction (see the monitoring results).
 * **Single run per configuration.** Hyperparameters are defaults, not tuned, and there are
   no repeated runs or confidence intervals.
